@@ -29,7 +29,8 @@ export async function renderImage(parts:Part[],aspectRatio:string,imageSize:stri
 }
 
 export function simplePlan(text:string) {
-  const query=text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  const words:Record<string,string>={un:'1',una:'1',uno:'1',dos:'2',tres:'3',cuatro:'4'};
+  const query=text.toLowerCase().replace(/\b(un|una|uno|dos|tres|cuatro) (?=dormitorio|pieza|habitaci|piso|baño|bano)/g,(_,n)=>words[n]+' ').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
   const updates:Record<string,unknown>={};
   const summary:string[]=[];
   const size=query.match(/\b(\d+(?:[.,]\d+)?)\s*m?\s*(?:x|por|×)\s*(\d+(?:[.,]\d+)?)/);

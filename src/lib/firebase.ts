@@ -69,27 +69,11 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null
 ): never {
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo:
-        auth.currentUser?.providerData.map((provider) => ({
-          providerId: provider.providerId,
-          displayName: provider.displayName,
-          email: provider.email,
-          photoUrl: provider.photoURL,
-        })) ?? [],
-    },
-    operationType,
-    path,
-  };
-  console.error('Firestore Error:', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  const code=(error as {code?:string})?.code;
+  console.warn('Firestore',operationType,code || 'unknown');
+  throw new Error(code==='permission-denied' ?
+    'Tu cuenta no tiene permiso para esta operación. Vuelve a iniciar sesión o consulta al administrador.' :
+    'No se pudo sincronizar con la base de datos. Comprueba la conexión y vuelve a intentarlo.');
 }
 
 export function isSuperAdminUser(user: User | null | undefined): boolean {

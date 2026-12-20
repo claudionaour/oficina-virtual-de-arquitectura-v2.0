@@ -588,6 +588,7 @@ export function createApi(hosted: boolean) {
             required: ['summary'],
           },
         };
+      let providerStatus='';
       let parsed;
       if(!res.locals.simple) {
         try {
@@ -596,12 +597,19 @@ export function createApi(hosted: boolean) {
           }) : await design(parts,planConfig);
           parsed=JSON.parse(response.text || 'null');
           if(typeof parsed?.summary!=='string') parsed=null;
-        } catch { console.warn('No se obtuvo un plano del proveedor'); }
+        } catch (err) {
+          const details=err as {statusCode?:number;name?:string};
+          providerStatus=String(details.statusCode || details.name || 'error').replace(/[^a-zA-Z0-9_]/g,'').slice(0,50);
+          console.warn('Proveedor de planos',providerStatus);
+        }
       }
-      if(!parsed && !sketchDataUrl) parsed=simplePlan(instruction);
+      if(!parsed && !sketchDataUrl) {
+        parsed=simplePlan(instruction);
+        if(parsed && providerStatus) parsed.summary+=' Servicio IA: '+providerStatus;
+      }
       if(!parsed) return res.status(res.locals.simple?401:503).json({error:res.locals.simple ?
         'Para instrucciones más complejas, ingresa con Google. Ejemplo local: 3 dormitorios, 2 baños y terraza.' :
-        'La IA no pudo interpretar el diseño. Inténtalo más tarde.'});
+        'La IA no pudo interpretar el diseño. Inténtalo más tarde. '+providerStatus});
 
       const nextRoofMaterial = [
         'zincalum_ondulado',
@@ -728,7 +736,7 @@ export function createApi(hosted: boolean) {
       return res.json({
         config: nextConfig,
         summary:
-          parsed.summary ||
+          String(parsed.summary || '').slice(0,400) ||
           'Plano actualizado paramétricamente según tus indicaciones.',
       });
     } catch (err) {

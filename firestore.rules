@@ -294,7 +294,7 @@ service cloud.firestore {
           isValidUserPrivateInfo(incoming(), userId) &&
           incoming().updatedAt == request.time &&
           (isOwner(userId) || isSuperAdmin()) &&
-          exists(/databases/$(database)/documents/users/$(userId));
+          existsAfter(/databases/$(database)/documents/users/$(userId));
 
         allow update: if isVerifiedUser() &&
           isValidId(userId) &&
