@@ -94,6 +94,18 @@ export const QuotesDashboard: React.FC<QuotesDashboardProps> = ({
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [prefsSavedMsg, setPrefsSavedMsg] = useState<string | null>(null);
   const [prefsErrorMsg, setPrefsErrorMsg] = useState<string | null>(null);
+  const [inquiries,setInquiries] = useState<Array<{id:string;name:string;contact:string;message:string;createdAt:string}>>([]);
+  useEffect(()=>{
+    if (!currentUser || !isSuperAdminUser(currentUser)) return;
+    let active=true;
+    currentUser.getIdToken().then(token=>fetch('/api/inquiries',{headers:{Authorization:'Bearer '+token}}))
+      .then(async response=>{
+        if(!response.ok) throw new Error();
+        const data=await response.json();
+        if(active) setInquiries(data.inquiries);
+      }).catch(()=>{if(active) setPrefsErrorMsg('No se pudieron leer las consultas.');});
+    return ()=>{active=false;};
+  },[currentUser]);
   const [lastDispatch, setLastDispatch] =
     useState<NotificationDispatchResult | null>(null);
 
@@ -124,7 +136,7 @@ export const QuotesDashboard: React.FC<QuotesDashboardProps> = ({
     setUpdatingId(id);
     try {
       const dispatch = await onStatusChange(id, status);
-      if (dispatch?.sent) {
+      if (dispatch) {
         setLastDispatch(dispatch);
       }
     } catch {
@@ -543,7 +555,7 @@ export const QuotesDashboard: React.FC<QuotesDashboardProps> = ({
         {lastDispatch && (
           <div className="p-3 rounded-lg bg-sky-950/70 border border-sky-700 text-xs text-sky-100 flex items-center justify-between gap-3">
             <div>
-              Notificación por correo preparada para <strong>{lastDispatch.recipient}</strong>: la cotización <strong>{lastDispatch.quoteId}</strong> ({lastDispatch.projectName}) cambió a <strong>{lastDispatch.triggerStatus}</strong>.
+              {lastDispatch.sent ? 'Correo aceptado para envío a' : 'Cambio registrado. No se envió correo a'} <strong>{lastDispatch.recipient}</strong>: la cotización <strong>{lastDispatch.quoteId}</strong> ({lastDispatch.projectName}) cambió a <strong>{lastDispatch.triggerStatus}</strong>.
             </div>
             <button
               type="button"
@@ -557,6 +569,15 @@ export const QuotesDashboard: React.FC<QuotesDashboardProps> = ({
         )}
       </div>)}
 
+      {isSuperAdminUser(currentUser) && (
+        <details className="rounded-xl border border-slate-700 bg-slate-900 text-white p-5">
+          <summary className="cursor-pointer">Consultas recibidas ({inquiries.length})</summary>
+          {inquiries.map(row=><article key={row.id} className="mt-4 border-t border-slate-700 pt-3 break-words">
+            <strong>{row.name}</strong> · {row.contact} · {new Date(row.createdAt).toLocaleDateString('es-CL')}
+            <p className="whitespace-pre-wrap">{row.message}</p>
+          </article>)}
+        </details>
+      )}
       {loading ? (
         <div className="bg-[#131C2E] border border-slate-700 rounded-xl p-10 text-center text-sm text-slate-300">
           Cargando solicitudes y proyectos guardados...

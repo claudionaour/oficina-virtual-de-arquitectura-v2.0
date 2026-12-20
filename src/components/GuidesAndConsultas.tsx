@@ -29,12 +29,14 @@ export const GuidesAndConsultas: React.FC<GuidesAndConsultasProps> = ({
   const [contactMsg, setContactMsg] = useState('');
   const [includePlanLink, setIncludePlanLink] = useState(true);
   const [sendingContact, setSendingContact] = useState(false);
+  const [contactError,setContactError] = useState(false);
   const [contactSentId, setContactSentId] = useState<string | null>(null);
 
   const handleContactSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!contactName.trim() || !contactChannel.trim() || !contactMsg.trim()) return;
     setSendingContact(true);
+    setContactError(false); setContactSentId(null);
     try {
       const res = await fetch('/api/inquiries', {
         method: 'POST',
@@ -50,11 +52,12 @@ export const GuidesAndConsultas: React.FC<GuidesAndConsultasProps> = ({
         }),
       });
       const data = await res.json();
+      if (!res.ok) throw new Error();
       if (res.ok) {
         setContactSentId(data.inquiryId);
         setContactMsg('');
       }
-    } finally {
+    } catch { setContactError(true); } finally {
       setSendingContact(false);
     }
   };
@@ -347,6 +350,7 @@ export const GuidesAndConsultas: React.FC<GuidesAndConsultasProps> = ({
                   {sendingContact ? 'Enviando...' : 'Enviar consulta'}
                 </button>
               </div>
+              {contactError && <p role="alert">No se pudo guardar la consulta. Revisa los datos e intenta nuevamente.</p>}
               {contactSentId && (
                 <div className="flex items-center gap-2 text-xs text-emerald-200 bg-emerald-950/70 border border-emerald-700 rounded-lg p-3">
                   <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-300" />

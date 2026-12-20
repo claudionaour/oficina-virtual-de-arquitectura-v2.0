@@ -1,3 +1,4 @@
+import {readRecord, saveRecord, records} from './office-store.js';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
@@ -216,10 +217,13 @@ function writeNotificationPrefs(prefs: NotificationPrefs) {
 export function createApi(hosted: boolean) {
   if (!hosted) ensureDataStore();
   const db = hosted && secret ? getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId) : null;
+  const privateStore = hosted && !db && Boolean(process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN);
   const settings = db?.collection('officeSettings').doc('notifications');
   const preferencesForOffice = async () => settings ?
     ((await settings.get()).data() ?? {enabled:false,email:'',notifyOnApproved:true,notifyOnInProgress:true}) as NotificationPrefs :
-    readNotificationPrefs();
+    privateStore ? (await readRecord('settings/notifications.json'))?.value ?? {
+      enabled:false,email:'',notifyOnApproved:true,notifyOnInProgress:true
+    } : readNotificationPrefs();
   const app = express();
   app.use(express.json({ limit: '8mb' }));
 
@@ -228,7 +232,7 @@ export function createApi(hosted: boolean) {
   });
 
   app.use('/api', (req,res,next) => {
-    if (hosted && !db && !req.path.startsWith('/ai/')) {
+    if (hosted && !db && !privateStore && !req.path.startsWith('/ai/')) {
       res.status(503).json({error:'El almacenamiento aún no está configurado. Intenta más tarde.'});
       return;
     }
@@ -237,7 +241,7 @@ export function createApi(hosted: boolean) {
 
   app.get('/api/quotes', requireAdmin, async (_req, res, next) => {
     try {
-    const quotes = db ? (await db.collection('officeQuotes').orderBy('createdAt','desc').get()).docs.map(doc => doc.data()) : readJsonArray(QUOTES_FILE);
+    const quotes = db ? (await db.collection('officeQuotes').orderBy('createdAt','desc').get()).docs.map(doc => doc.data()) : privateStore ? await records('quotes/') : readJsonArray(QUOTES_FILE);
     res.json({ quotes });
     } catch (error) { next(error); }
   });
@@ -245,6 +249,8 @@ export function createApi(hosted: boolean) {
   app.post('/api/quotes', async (req, res, next) => {
     try {
     const body = req.body ?? {};
+    if (Buffer.byteLength(JSON.stringify(body)) > 250000)
+      return res.status(413).json({error:'El diseño supera el tamaño permitido.'});
     const planId = String(body.planId || 'pack_inicia');
     const planInfo = QUOTE_PLANS.find(plan => plan.id === planId);
     if (!planInfo) {
@@ -300,6 +306,7 @@ export function createApi(hosted: boolean) {
     };
 
     if (db) await db.collection('officeQuotes').doc(newQuote.id).create(newQuote);
+    else if (privateStore) await saveRecord('quotes/'+newQuote.id+'.json',newQuote);
     else writeJsonArray(QUOTES_FILE,[newQuote,...readJsonArray(QUOTES_FILE)]);
 
     return res.status(201).json({ quote: newQuote });
@@ -341,6 +348,7 @@ export function createApi(hosted: boolean) {
       updatedAt: new Date().toISOString(),
     };
     if (settings) await settings.set(preferences);
+    else if (privateStore) await saveRecord('settings/notifications.json',preferences,undefined,true);
     else writeNotificationPrefs(preferences);
     return res.json({ preferences });
     } catch (error) { next(error); }
@@ -357,7 +365,9 @@ export function createApi(hosted: boolean) {
     if (!/^[A-Za-z0-9_-]+$/.test(id)) return res.status(400).json({error:'Identificador inválido.'});
     const ref = db?.collection('officeQuotes').doc(id);
     const snapshot = await ref?.get();
-    const existing = (ref ? (snapshot?.exists ? [snapshot.data()] : []) : readJsonArray(QUOTES_FILE)) as Array<{
+    const quotePath = 'quotes/'+id+'.json';
+    const saved = privateStore ? await readRecord(quotePath) : null;
+    const existing = (privateStore ? (saved ? [saved.value] : []) : ref ? (snapshot?.exists ? [snapshot.data()] : []) : readJsonArray(QUOTES_FILE)) as Array<{
       id: string;
       status: string;
       applicantName?: string;
@@ -372,6 +382,7 @@ export function createApi(hosted: boolean) {
     const prevStatus = existing[idx].status;
     existing[idx] = { ...existing[idx], status: nextStatus };
     if (ref) await ref.update({status: nextStatus}, {lastUpdateTime:snapshot!.updateTime!});
+    else if (saved) await saveRecord(quotePath,existing[idx],saved.etag);
     else writeJsonArray(QUOTES_FILE, existing);
 
     let notificationDispatch: {
@@ -426,7 +437,7 @@ export function createApi(hosted: boolean) {
 
         const sentAt = new Date().toISOString();
         notificationDispatch = {
-          sent: true,
+          sent: deliveryMode === 'smtp_resend',
           recipient,
           quoteId: existing[idx].id,
           projectName,
@@ -436,12 +447,21 @@ export function createApi(hosted: boolean) {
         };
 
         if (db) await db.collection('officeEvents').add(notificationDispatch);
+        else if (privateStore) await saveRecord('events/'+crypto.randomUUID()+'.json',notificationDispatch);
         else writeJsonArray(NOTIFICATION_EVENTS_FILE, [notificationDispatch, ...readJsonArray(NOTIFICATION_EVENTS_FILE).slice(0,49)]);
       }
     }
 
     return res.json({ quote: existing[idx], notificationDispatch });
     } catch (error) { next(error); }
+  });
+
+  app.get('/api/inquiries',requireAdmin,async (_req,res,next)=>{
+    try {
+      const inquiries = db ? (await db.collection('officeInquiries').orderBy('createdAt','desc').get()).docs.map(doc=>doc.data())
+        : privateStore ? await records('inquiries/') : readJsonArray(INQUIRIES_FILE);
+      res.json({inquiries});
+    } catch(error) { next(error); }
   });
 
   app.post('/api/inquiries', async (req, res, next) => {
@@ -460,10 +480,11 @@ export function createApi(hosted: boolean) {
       contact: contact.slice(0, 120),
       profileType: String(req.body?.profileType || 'persona'),
       message: message.slice(0, 1000),
-      designSummary: req.body?.designSummary || null,
+      designSummary: String(req.body?.designSummary || '').slice(0,1200),
     };
 
     if (db) await db.collection('officeInquiries').doc(inquiry.id).create(inquiry);
+    else if (privateStore) await saveRecord('inquiries/'+inquiry.id+'.json',inquiry);
     else writeJsonArray(INQUIRIES_FILE,[inquiry,...readJsonArray(INQUIRIES_FILE)]);
     return res.status(201).json({ inquiryId: inquiry.id });
     } catch (error) { next(error); }
