@@ -1,3 +1,4 @@
+import {simplePlan,design,renderImage} from './ai-office.js';
 import {readRecord, saveRecord, records} from './office-store.js';
 import fs from 'fs';
 import path from 'path';
@@ -490,12 +491,34 @@ export function createApi(hosted: boolean) {
     } catch (error) { next(error); }
   });
 
+  app.use('/api/ai',async(req,res,next)=>{
+    const token=req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1];
+    if (!token && req.path==='/plan' && !req.body?.sketchDataUrl) {
+      res.locals.simple=true;
+      return next();
+    }
+    if (!token) return res.status(401).json({error:'Inicia sesión con Google para usar la IA.'});
+    try {
+      const user=await auth.verifyIdToken(token);
+      if (!user.email_verified) return res.status(403).json({error:'Verifica tu correo primero.'});
+      res.locals.uid=user.uid;
+    } catch { return res.status(401).json({error:'Vuelve a iniciar sesión para usar la IA.'}); }
+    if (privateStore) {
+      const slot=Math.floor(Date.now()/30000);
+      try {
+        await saveRecord('usage/'+crypto.createHash('sha256').update(res.locals.uid).digest('hex')+'-'+slot+'.json',{slot});
+      } catch {return res.status(429).json({error:'Espera 30 segundos antes de volver a solicitar IA.'});}
+    }
+    next();
+  });
+
   // ── AI Floor Plan Generator / Sketch Reader / Parametric Modifier ──
   app.post('/api/ai/plan', async (req, res) => {
     const instruction = String(req.body?.instruction || '').trim();
     const sketchDataUrl =
       typeof req.body?.sketchDataUrl === 'string' ? req.body.sketchDataUrl : null;
     const currentConfig = req.body?.currentConfig;
+    if (!currentConfig || instruction.length>3000) return res.status(400).json({error:'Revisa el plano y usa hasta 3000 caracteres.'});
 
     if (!instruction && !sketchDataUrl) {
       return res
@@ -504,13 +527,6 @@ export function createApi(hosted: boolean) {
     }
 
     const ai = getGeminiClient();
-    if (!ai) {
-      return res.status(503).json({
-        error:
-          'Falta configurar GEMINI_API_KEY en Settings > Secrets para generar planos con IA.',
-      });
-    }
-
     try {
       const parts: Array<
         { text: string } | { inlineData: { mimeType: string; data: string } }
@@ -530,10 +546,7 @@ export function createApi(hosted: boolean) {
         }`,
       });
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: { parts },
-        config: {
+      const planConfig = {
           systemInstruction:
             'Eres un motor paramétrico de planos arquitectónicos chilenos (miplanomicasa). Tu única tarea es traducir descripciones o croquis de casas prefabricadas a los parámetros exactos del plano (módulos de 1.20 m, cumplimiento OGUC altura >= 2.45 m, RT 2025 zonas 1-9). Devuelve únicamente JSON válido según el schema.',
           responseMimeType: 'application/json',
@@ -574,11 +587,21 @@ export function createApi(hosted: boolean) {
             },
             required: ['summary'],
           },
-        },
-      });
-
-      const rawJson = (response.text ?? '{}').trim();
-      const parsed = JSON.parse(rawJson);
+        };
+      let parsed;
+      if(!res.locals.simple) {
+        try {
+          const response = ai ? await ai.models.generateContent({
+            model:process.env.PLAN_MODEL || 'gemini-3.1-flash-lite',contents:{parts},config:planConfig
+          }) : await design(parts,planConfig);
+          parsed=JSON.parse(response.text || 'null');
+          if(typeof parsed?.summary!=='string') parsed=null;
+        } catch { console.warn('No se obtuvo un plano del proveedor'); }
+      }
+      if(!parsed && !sketchDataUrl) parsed=simplePlan(instruction);
+      if(!parsed) return res.status(res.locals.simple?401:503).json({error:res.locals.simple ?
+        'Para instrucciones más complejas, ingresa con Google. Ejemplo local: 3 dormitorios, 2 baños y terraza.' :
+        'La IA no pudo interpretar el diseño. Inténtalo más tarde.'});
 
       const nextRoofMaterial = [
         'zincalum_ondulado',
@@ -709,7 +732,7 @@ export function createApi(hosted: boolean) {
           'Plano actualizado paramétricamente según tus indicaciones.',
       });
     } catch (err) {
-      console.error('Error in /api/ai/plan:', err);
+      console.warn('Error al preparar el plano');
       const message = err instanceof Error ? err.message : 'Error al procesar el plano con IA.';
       return res.status(502).json({ error: message });
     }
@@ -736,13 +759,6 @@ export function createApi(hosted: boolean) {
     }
 
     const ai = getGeminiClient();
-    if (!ai) {
-      return res.status(503).json({
-        error:
-          'Falta configurar GEMINI_API_KEY en Settings > Secrets para generar renderizados.',
-      });
-    }
-
     try {
       const claddingDesc =
         CLADDING_DESCRIPTIONS[cfg.claddingId] || CLADDING_DESCRIPTIONS.tinglado_natural;
@@ -847,8 +863,8 @@ export function createApi(hosted: boolean) {
       }
       parts.push({ text: prompt });
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-nano-banana-2.1',
+      const response = !ai ? await renderImage(parts,aspectRatio,imageSize) : await ai.models.generateContent({
+        model: process.env.RENDER_MODEL || 'gemini-3.1-flash-image',
         contents: { parts },
         config: {
           imageConfig: {
@@ -873,13 +889,12 @@ export function createApi(hosted: boolean) {
         });
       }
 
+      if (imageUrl.length > 4300000 && privateStore)
+        return res.status(413).json({error:'El render supera el máximo de descarga. Utiliza 1K.'});
       return res.json({ imageUrl });
     } catch (err) {
-      console.error('Error in /api/ai/render:', err);
-      const message =
-        err instanceof Error
-          ? err.message
-          : 'Error al generar el renderizado con Gemini.';
+      console.warn('No se pudo generar la imagen');
+      const message='No se pudo generar el render. Comprueba la disponibilidad del modelo y el saldo de IA.';
       return res.status(502).json({ error: message });
     }
   });

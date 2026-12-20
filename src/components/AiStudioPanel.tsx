@@ -1,3 +1,4 @@
+import {auth} from '../lib/firebase';
 import React, { useState } from 'react';
 import {
   Image as ImageIcon,
@@ -95,7 +96,7 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({ config, rooms }) =
     try {
       const response = await fetch('/api/ai/render', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(auth.currentUser ? {Authorization:'Bearer '+await auth.currentUser.getIdToken()} : {}) },
         body: JSON.stringify({
           mode: targetMode,
           aspectRatio,

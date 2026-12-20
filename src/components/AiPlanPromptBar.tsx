@@ -1,3 +1,4 @@
+import {auth} from '../lib/firebase';
 import React, { useRef, useState } from 'react';
 import { Sparkles, Upload, X, Loader2, ArrowRight } from 'lucide-react';
 import type { HouseConfig } from '../types/architecture';
@@ -46,7 +47,7 @@ export const AiPlanPromptBar: React.FC<AiPlanPromptBarProps> = ({
     try {
       const res = await fetch('/api/ai/plan', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(auth.currentUser ? {Authorization:'Bearer '+await auth.currentUser.getIdToken()} : {}) },
         body: JSON.stringify({
           instruction: instruction.trim(),
           sketchDataUrl: sketchPreview,
@@ -73,7 +74,7 @@ export const AiPlanPromptBar: React.FC<AiPlanPromptBarProps> = ({
         <div className="flex items-center gap-2">
           <Sparkles className="w-4 h-4 text-sky-400" />
           <span className="font-display font-semibold text-sm text-white">
-            Generar o Modificar Plano con IA (Texto o Croquis)
+            Modificar plano · Cambios básicos sin sesión o IA con Google
           </span>
         </div>
         <div className="flex flex-wrap gap-1.5">

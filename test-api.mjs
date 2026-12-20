@@ -23,6 +23,15 @@ try {
   for (const [route, method] of [['quotes','GET'],['quotes/a','PATCH'],['notifications/preferences','GET'],['notifications/preferences','PUT']]) {
     assert.equal((await api(route,method)).status,401);
   }
+  const plan=await api('ai/plan','POST',{instruction:'3 dormitorios, 2 baños y terraza en panel SIP',currentConfig:{roofSlopePct:20}});
+  assert.equal(plan.status,200);
+  const result=await plan.json();
+  assert.equal(result.config.bedrooms,3);
+  assert.equal(result.config.bathrooms,2);
+  assert.equal(result.config.hasTerrace,true);
+  assert.equal(result.config.system,'sip');
+  assert.equal((await api('ai/render','POST',{})).status,401);
+  assert.equal((await api('inquiries')).status,401);
   const input = {planId:'pack_inicia',applicantName:'Prueba',applicantEmail:'test@example.com',
     applicantPhone:'123456789',commune:'Castro',config:{system:'madera',customName:'Casa'},
     totalAreaM2:55,projectEstimateClp:20000000};
