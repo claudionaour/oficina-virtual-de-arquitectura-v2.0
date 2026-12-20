@@ -1,0 +1,441 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Global Hardened Primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBootstrappedSuperAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'naourclaudio@gmail.com';
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedSuperAdmin() ||
+        (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidPlanId(planId) {
+      return planId in [
+        'sin_plan',
+        'pack_inicia',
+        'un_plano',
+        'pro',
+        'empresa',
+        'empresa_plus',
+        'reserva_kit'
+      ];
+    }
+
+    function isValidPaidPlanAndQuota(planId, quota) {
+      return (
+        (planId in ['pack_inicia', 'un_plano', 'reserva_kit'] && quota == 1) ||
+        (planId == 'pro' && quota == 3) ||
+        (planId in ['empresa', 'empresa_plus'] && quota == 999)
+      );
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'profileType',
+          'role',
+          'activePlanId',
+          'paymentStatus',
+          'maxProjects',
+          'projectsCount',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'profileType',
+          'role',
+          'activePlanId',
+          'paymentStatus',
+          'maxProjects',
+          'projectsCount',
+          'lastPaymentId',
+          'lastProjectId',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.uid is string && data.uid == userId && data.uid.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.profileType in ['persona', 'constructora', 'arquitecto'] &&
+        data.role in ['user', 'superadmin'] &&
+        isValidPlanId(data.activePlanId) &&
+        data.paymentStatus in ['pendiente', 'pagado', 'ilimitado'] &&
+        data.maxProjects is int && data.maxProjects >= 0 && data.maxProjects <= 9999 &&
+        data.projectsCount is int && data.projectsCount >= 0 && data.projectsCount <= 9999 &&
+        (!('lastPaymentId' in data) || isValidId(data.lastPaymentId)) &&
+        (!('lastProjectId' in data) || isValidId(data.lastProjectId)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'phone', 'rut', 'commune', 'updatedAt']) &&
+        data.uid is string && data.uid == userId && data.uid.size() <= 128 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+        (!('rut' in data) || (data.rut is string && data.rut.size() <= 24)) &&
+        (!('commune' in data) || (data.commune is string && data.commune.size() <= 100)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentRecord(data, paymentId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'planId',
+          'planName',
+          'paymentMethod',
+          'transactionCode',
+          'amountClp',
+          'maxProjectsGranted',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'planId',
+          'planName',
+          'paymentMethod',
+          'transactionCode',
+          'amountClp',
+          'maxProjectsGranted',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id is string && data.id == paymentId && isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        data.planId in ['pack_inicia', 'un_plano', 'pro', 'empresa', 'empresa_plus', 'reserva_kit'] &&
+        data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80 &&
+        data.paymentMethod in ['flow_webpay', 'khipu_transferencia', 'cortesia_admin'] &&
+        data.transactionCode is string && data.transactionCode.size() >= 3 && data.transactionCode.size() <= 64 &&
+        data.amountClp is int && data.amountClp >= 0 && data.amountClp <= 100000000 &&
+        data.maxProjectsGranted is int && isValidPaidPlanAndQuota(data.planId, data.maxProjectsGranted) &&
+        data.status in ['pagado', 'reembolsado'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProjectRecord(data, projectId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'ownerName',
+          'name',
+          'planId',
+          'status',
+          'system',
+          'commune',
+          'totalAreaM2',
+          'projectEstimateClp',
+          'config',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'ownerName',
+          'name',
+          'planId',
+          'status',
+          'system',
+          'commune',
+          'totalAreaM2',
+          'projectEstimateClp',
+          'config',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id is string && data.id == projectId && isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 120 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 140 &&
+        data.planId is string && data.planId.size() >= 1 && data.planId.size() <= 40 &&
+        data.status in [
+          'En diseño',
+          'Solicitud recibida',
+          'Pagada · En revisión técnica',
+          'En proceso',
+          'Cotización emitida',
+          'Aprobada',
+          'Aprobada para obra',
+          'Retracto / Cancelada'
+        ] &&
+        data.system in ['madera', 'sip', 'metalcon'] &&
+        data.commune is string && data.commune.size() >= 1 && data.commune.size() <= 100 &&
+        (data.totalAreaM2 is int || data.totalAreaM2 is float) && data.totalAreaM2 > 0 && data.totalAreaM2 <= 5000 &&
+        data.projectEstimateClp is int && data.projectEstimateClp >= 0 && data.projectEstimateClp <= 2000000000 &&
+        data.config is map &&
+        data.config.customName is string && data.config.customName.size() >= 1 && data.config.customName.size() <= 140 &&
+        (data.config.widthM is int || data.config.widthM is float) && data.config.widthM >= 2 && data.config.widthM <= 40 &&
+        (data.config.lengthM is int || data.config.lengthM is float) && data.config.lengthM >= 2 && data.config.lengthM <= 40 &&
+        (!('customSpaces' in data.config) || (data.config.customSpaces is list && data.config.customSpaces.size() <= 24)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'grantedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'grantedAt']) &&
+        data.uid is string && data.uid == userId && isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.grantedAt is timestamp;
+    }
+
+    // 4. Collection Rules
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+      allow list: if isBootstrappedSuperAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isSuperAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().role == 'user' &&
+            incoming().activePlanId == 'sin_plan' &&
+            incoming().paymentStatus == 'pendiente' &&
+            incoming().maxProjects == 0 &&
+            incoming().projectsCount == 0
+          )
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isSuperAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            (
+              // Action 1: Update profile identity details
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'profileType', 'updatedAt'])
+              ) ||
+              // Action 2: Atomic plan activation backed by a verified PaymentRecord in the same batch
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'activePlanId',
+                  'paymentStatus',
+                  'maxProjects',
+                  'lastPaymentId',
+                  'updatedAt'
+                ]) &&
+                incoming().paymentStatus == 'pagado' &&
+                'lastPaymentId' in incoming() &&
+                existsAfter(/databases/$(database)/documents/payments/$(incoming().lastPaymentId)) &&
+                getAfter(/databases/$(database)/documents/payments/$(incoming().lastPaymentId)).data.ownerId == request.auth.uid &&
+                getAfter(/databases/$(database)/documents/payments/$(incoming().lastPaymentId)).data.planId == incoming().activePlanId &&
+                getAfter(/databases/$(database)/documents/payments/$(incoming().lastPaymentId)).data.maxProjectsGranted == incoming().maxProjects &&
+                getAfter(/databases/$(database)/documents/payments/$(incoming().lastPaymentId)).data.status == 'pagado'
+              ) ||
+              // Action 3: Atomic increment bound to a newly created project in the same batch
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['projectsCount', 'lastProjectId', 'updatedAt']) &&
+                incoming().projectsCount == existing().projectsCount + 1 &&
+                'lastProjectId' in incoming() &&
+                !exists(/databases/$(database)/documents/projects/$(incoming().lastProjectId)) &&
+                existsAfter(/databases/$(database)/documents/projects/$(incoming().lastProjectId)) &&
+                getAfter(/databases/$(database)/documents/projects/$(incoming().lastProjectId)).data.ownerId == request.auth.uid
+              ) ||
+              // Action 4: Atomic decrement bound to an actually deleted project in the same batch
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['projectsCount', 'lastProjectId', 'updatedAt']) &&
+                incoming().projectsCount == existing().projectsCount - 1 &&
+                incoming().projectsCount >= 0 &&
+                'lastProjectId' in incoming() &&
+                exists(/databases/$(database)/documents/projects/$(incoming().lastProjectId)) &&
+                get(/databases/$(database)/documents/projects/$(incoming().lastProjectId)).data.ownerId == request.auth.uid &&
+                !existsAfter(/databases/$(database)/documents/projects/$(incoming().lastProjectId))
+              )
+            )
+          )
+        );
+
+      allow delete: if isSuperAdmin() && isValidId(userId);
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && docId == 'info' && (isOwner(userId) || isSuperAdmin());
+        allow list: if false;
+
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          docId == 'info' &&
+          isValidUserPrivateInfo(incoming(), userId) &&
+          incoming().updatedAt == request.time &&
+          (isOwner(userId) || isSuperAdmin()) &&
+          exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          docId == 'info' &&
+          isValidUserPrivateInfo(incoming(), userId) &&
+          incoming().uid == existing().uid &&
+          incoming().updatedAt == request.time &&
+          (
+            isSuperAdmin() ||
+            (
+              isOwner(userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'rut', 'commune', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isSuperAdmin() && isValidId(userId);
+      }
+    }
+
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && isSignedIn() && (existing().ownerId == request.auth.uid || isSuperAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedSuperAdmin());
+
+      allow create: if isVerifiedUser() &&
+        isValidId(paymentId) &&
+        isValidPaymentRecord(incoming(), paymentId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isSuperAdmin() ||
+          (
+            incoming().ownerId == request.auth.uid &&
+            incoming().paymentMethod in ['flow_webpay', 'khipu_transferencia'] &&
+            incoming().amountClp >= 29990 &&
+            incoming().status == 'pagado' &&
+            exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          )
+        );
+
+      allow update: if isSuperAdmin() &&
+        isValidId(paymentId) &&
+        isValidPaymentRecord(incoming(), paymentId) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isSuperAdmin() && isValidId(paymentId);
+    }
+
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && isSignedIn() && (existing().ownerId == request.auth.uid || isSuperAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedSuperAdmin());
+
+      allow create: if isVerifiedUser() &&
+        isValidId(projectId) &&
+        isValidProjectRecord(incoming(), projectId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isSuperAdmin() ||
+          (
+            incoming().ownerId == request.auth.uid &&
+            exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.paymentStatus in ['pagado', 'ilimitado'] &&
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.projectsCount < get(/databases/$(database)/documents/users/$(request.auth.uid)).data.maxProjects &&
+            getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.projectsCount == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.projectsCount + 1
+          )
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(projectId) &&
+        isValidProjectRecord(incoming(), projectId) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isSuperAdmin() ||
+          (
+            existing().ownerId == request.auth.uid &&
+            !(existing().status in ['Aprobada para obra', 'Retracto / Cancelada']) &&
+            (
+              // Action 1: Edit project design parameters & custom spaces
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'name',
+                  'commune',
+                  'system',
+                  'totalAreaM2',
+                  'projectEstimateClp',
+                  'config',
+                  'updatedAt'
+                ])
+              ) ||
+              // Action 2: Advance quote workflow status (excluding superadmin-only approval states)
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+                incoming().status in ['En diseño', 'Solicitud recibida', 'Pagada · En revisión técnica']
+              )
+            )
+          )
+        );
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(projectId) &&
+        (
+          isSuperAdmin() ||
+          (
+            existing().ownerId == request.auth.uid &&
+            !(existing().status in ['Aprobada para obra', 'Retracto / Cancelada']) &&
+            getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.projectsCount == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.projectsCount - 1
+          )
+        );
+    }
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isBootstrappedSuperAdmin() || isOwner(userId));
+      allow list: if isBootstrappedSuperAdmin();
+      allow create, update: if isBootstrappedSuperAdmin() &&
+        isValidId(userId) &&
+        isValidAdminRecord(incoming(), userId) &&
+        incoming().grantedAt == request.time;
+      allow delete: if isBootstrappedSuperAdmin() && isValidId(userId);
+    }
+  }
+}

@@ -1,0 +1,118 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  --cad-bg: #0b1220;
+  --cad-surface: #131c2e;
+  --cad-ink: #f8fafc;
+  --cad-muted: #cbd5e1;
+  --cad-grid: #334155;
+  --cad-accent: #38bdf8;
+  --cad-room-wet: #12263a;
+  --cad-room-ext: #182334;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    background-color: #0b1120;
+    color: #f8fafc;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  select option {
+    background-color: #0f172a;
+    color: #f8fafc;
+  }
+}
+
+@media print {
+  :root {
+    color-scheme: light;
+    --cad-bg: #ffffff;
+    --cad-surface: #fcfcfa;
+    --cad-ink: #0f172a;
+    --cad-muted: #475569;
+    --cad-grid: #cbd5e1;
+    --cad-accent: #0284c7;
+    --cad-room-wet: #eff6ff;
+    --cad-room-ext: #f4f1ea;
+  }
+
+  @page {
+    size: A3 landscape;
+    margin: 10mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-studio-section {
+    max-width: none !important;
+    width: 100% !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+  }
+
+  .print-studio-grid {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 100% !important;
+    gap: 0 !important;
+  }
+
+  .print-viewport {
+    width: 100% !important;
+    max-width: 396mm !important;
+    margin: 0 auto !important;
+  }
+
+  .print-sheet {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    box-shadow: none !important;
+    border: 1.5px solid #0f172a !important;
+    border-radius: 0 !important;
+    width: 100% !important;
+    max-width: 396mm !important;
+    margin: 0 auto !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-sheet * {
+    color: #0f172a !important;
+    border-color: #cbd5e1 !important;
+  }
+
+  .print-sheet .print-panel {
+    background: #fcfcfa !important;
+  }
+}

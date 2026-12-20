@@ -1,0 +1,323 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Operational user account profile and active subscription plan limits without PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "profileType": {
+          "type": "string",
+          "enum": ["persona", "constructora", "arquitecto"]
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "superadmin"]
+        },
+        "activePlanId": {
+          "type": "string",
+          "enum": [
+            "sin_plan",
+            "pack_inicia",
+            "un_plano",
+            "pro",
+            "empresa",
+            "empresa_plus",
+            "reserva_kit"
+          ]
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["pendiente", "pagado", "ilimitado"]
+        },
+        "maxProjects": {
+          "type": "integer"
+        },
+        "projectsCount": {
+          "type": "integer"
+        },
+        "lastPaymentId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lastProjectId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "profileType",
+        "role",
+        "activePlanId",
+        "paymentStatus",
+        "maxProjects",
+        "projectsCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Strictly isolated PII record (email, phone, RUT, commune) accessible only to owner and superadmin.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "rut": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "commune": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Verified Flow/Khipu or superadmin-granted plan payment receipt unlocking project creation quotas.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "planId": {
+          "type": "string",
+          "enum": [
+            "pack_inicia",
+            "un_plano",
+            "pro",
+            "empresa",
+            "empresa_plus",
+            "reserva_kit"
+          ]
+        },
+        "planName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["flow_webpay", "khipu_transferencia", "cortesia_admin"]
+        },
+        "transactionCode": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "amountClp": {
+          "type": "integer"
+        },
+        "maxProjectsGranted": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pagado", "reembolsado"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "planId",
+        "planName",
+        "paymentMethod",
+        "transactionCode",
+        "amountClp",
+        "maxProjectsGranted",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProjectRecord": {
+      "title": "ProjectRecord",
+      "description": "Architectural project configuration, custom spaces, dimensions, and quote status.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "planId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "En diseño",
+            "Solicitud recibida",
+            "Pagada · En revisión técnica",
+            "En proceso",
+            "Cotización emitida",
+            "Aprobada",
+            "Aprobada para obra",
+            "Retracto / Cancelada"
+          ]
+        },
+        "system": {
+          "type": "string",
+          "enum": ["madera", "sip", "metalcon"]
+        },
+        "commune": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "totalAreaM2": {
+          "type": "number"
+        },
+        "projectEstimateClp": {
+          "type": "integer"
+        },
+        "config": {
+          "type": "object",
+          "properties": {
+            "customName": {
+              "type": "string",
+              "maxLength": 140
+            },
+            "widthM": {
+              "type": "number"
+            },
+            "lengthM": {
+              "type": "number"
+            }
+          }
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "ownerName",
+        "name",
+        "planId",
+        "status",
+        "system",
+        "commune",
+        "totalAreaM2",
+        "projectEstimateClp",
+        "config",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authoritative superadmin assignment record.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "grantedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Operational user profile and active plan quota tracking."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "PII isolation subcollection storing owner email, phone, and RUT."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "Plan payment receipts tied to user plan activation."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/ProjectRecord" },
+      "description": "Saved architectural projects and custom space layouts gated by paid plan quota."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Superadmin registry managed exclusively by the bootstrapped superadmin."
+    }
+  }
+}

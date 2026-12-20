@@ -1,0 +1,8 @@
+{
+  "name": "Remix Oficina Virtual de Arquitectura",
+  "description": "Planificador, personalizador 3D y cotizador de arquitectura prefabricada para Chile con revisión de normas OGUC, RT 2025, DFL-2 y pasarela de pagos integrada.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
