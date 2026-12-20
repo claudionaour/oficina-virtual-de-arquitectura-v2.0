@@ -195,7 +195,7 @@ export const AuthAndAccountModal: React.FC<AuthAndAccountModalProps> = ({
                   Registro e inicio seguro de usuarios
                 </div>
                 <p>
-                  Completa tus datos opcionales abajo y crea o inicia tu cuenta con Google para guardar proyectos según tu plan contratado y pagado en Flow.
+                  Completa tus datos opcionales abajo y crea o inicia tu cuenta con Google para guardar proyectos según tu plan activo.
                 </p>
               </div>
 
@@ -337,7 +337,7 @@ export const AuthAndAccountModal: React.FC<AuthAndAccountModalProps> = ({
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-sky-400 text-slate-950 text-xs font-semibold hover:bg-sky-300 cursor-pointer"
                     >
                       <CreditCard className="w-3.5 h-3.5" />
-                      Activar o mejorar plan en Flow
+                      Solicitar un plan
                     </button>
                   </div>
                 )}

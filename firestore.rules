@@ -259,23 +259,6 @@ service cloud.firestore {
               (
                 incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'profileType', 'updatedAt'])
               ) ||
-              // Action 2: Atomic plan activation backed by a verified PaymentRecord in the same batch
-              (
-                incoming().diff(existing()).affectedKeys().hasOnly([
-                  'activePlanId',
-                  'paymentStatus',
-                  'maxProjects',
-                  'lastPaymentId',
-                  'updatedAt'
-                ]) &&
-                incoming().paymentStatus == 'pagado' &&
-                'lastPaymentId' in incoming() &&
-                existsAfter(/databases/$(database)/documents/payments/$(incoming().lastPaymentId)) &&
-                getAfter(/databases/$(database)/documents/payments/$(incoming().lastPaymentId)).data.ownerId == request.auth.uid &&
-                getAfter(/databases/$(database)/documents/payments/$(incoming().lastPaymentId)).data.planId == incoming().activePlanId &&
-                getAfter(/databases/$(database)/documents/payments/$(incoming().lastPaymentId)).data.maxProjectsGranted == incoming().maxProjects &&
-                getAfter(/databases/$(database)/documents/payments/$(incoming().lastPaymentId)).data.status == 'pagado'
-              ) ||
               // Action 3: Atomic increment bound to a newly created project in the same batch
               (
                 incoming().diff(existing()).affectedKeys().hasOnly(['projectsCount', 'lastProjectId', 'updatedAt']) &&
@@ -335,21 +318,8 @@ service cloud.firestore {
       allow get: if isValidId(paymentId) && isSignedIn() && (existing().ownerId == request.auth.uid || isSuperAdmin());
       allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedSuperAdmin());
 
-      allow create: if isVerifiedUser() &&
-        isValidId(paymentId) &&
-        isValidPaymentRecord(incoming(), paymentId) &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time &&
-        (
-          isSuperAdmin() ||
-          (
-            incoming().ownerId == request.auth.uid &&
-            incoming().paymentMethod in ['flow_webpay', 'khipu_transferencia'] &&
-            incoming().amountClp >= 29990 &&
-            incoming().status == 'pagado' &&
-            exists(/databases/$(database)/documents/users/$(request.auth.uid))
-          )
-        );
+      // Only the trusted backend can issue receipts.
+      allow create: if false;
 
       allow update: if isSuperAdmin() &&
         isValidId(paymentId) &&

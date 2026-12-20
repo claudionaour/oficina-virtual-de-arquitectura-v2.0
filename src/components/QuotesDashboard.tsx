@@ -99,29 +99,23 @@ export const QuotesDashboard: React.FC<QuotesDashboardProps> = ({
 
   useEffect(() => {
     let active = true;
-    fetch('/api/notifications/preferences')
-      .then((res) => res.json())
+    if (!currentUser || !isSuperAdminUser(currentUser)) return;
+    currentUser.getIdToken()
+      .then(token => fetch('/api/notifications/preferences', {headers:{Authorization:'Bearer ' + token}}))
+      .then(res => { if (!res.ok) throw new Error(); return res.json(); })
       .then((data) => {
         if (active && data?.preferences) {
           setPrefs(data.preferences);
         }
       })
-      .catch(() => undefined)
+      .catch(() => { if (active) setPrefsErrorMsg('No se pudieron cargar las preferencias.'); })
       .finally(() => {
         if (active) setLoadingPrefs(false);
       });
     return () => {
       active = false;
     };
-  }, []);
-
-  useEffect(() => {
-    if (!loadingPrefs && !prefs.email && quotes.length > 0 && quotes[0].applicantEmail) {
-      setPrefs((prev) =>
-        prev.email ? prev : { ...prev, email: quotes[0].applicantEmail }
-      );
-    }
-  }, [loadingPrefs, prefs.email, quotes]);
+  }, [currentUser]);
 
   const visibleQuotes =
     filter === 'Todas' ? quotes : quotes.filter((q) => q.status === filter);
@@ -133,6 +127,8 @@ export const QuotesDashboard: React.FC<QuotesDashboardProps> = ({
       if (dispatch?.sent) {
         setLastDispatch(dispatch);
       }
+    } catch {
+      setPrefsErrorMsg('No se pudo actualizar el estado. Vuelve a intentarlo.');
     } finally {
       setUpdatingId(null);
     }
@@ -148,7 +144,7 @@ export const QuotesDashboard: React.FC<QuotesDashboardProps> = ({
     try {
       const res = await fetch('/api/notifications/preferences', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await currentUser?.getIdToken() },
         body: JSON.stringify(nextPrefs),
       });
       const data = await res.json();
@@ -204,7 +200,7 @@ export const QuotesDashboard: React.FC<QuotesDashboardProps> = ({
             Mis Proyectos y Solicitudes de Cotización
           </h2>
           <p className="text-sm text-slate-300 mt-1">
-            Administra tus diseños guardados, revisa pagos procesados en Flow/Webpay y reabre cualquier plano en el visor 3D.
+            Administra tus diseños guardados, revisa tus solicitudes de esta sesión y reabre cualquier plano en el visor 3D.
           </p>
         </div>
 
@@ -300,7 +296,7 @@ export const QuotesDashboard: React.FC<QuotesDashboardProps> = ({
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-sky-400 text-slate-950 text-xs font-semibold hover:bg-sky-300 cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <CreditCard className="w-3.5 h-3.5" />
-                    Pagar plan para habilitar proyectos
+                    Solicitar un plan
                   </button>
                 )}
               </div>
@@ -412,7 +408,7 @@ export const QuotesDashboard: React.FC<QuotesDashboardProps> = ({
         );
       })()}
 
-      {/* Email Notification Preferences Panel */}
+      {isSuperAdminUser(currentUser) && (
       <div className="bg-[#131C2E] border border-slate-700 rounded-xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-start gap-3">
@@ -559,7 +555,7 @@ export const QuotesDashboard: React.FC<QuotesDashboardProps> = ({
             </button>
           </div>
         )}
-      </div>
+      </div>)}
 
       {loading ? (
         <div className="bg-[#131C2E] border border-slate-700 rounded-xl p-10 text-center text-sm text-slate-300">
@@ -586,7 +582,7 @@ export const QuotesDashboard: React.FC<QuotesDashboardProps> = ({
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <div className="text-xs text-slate-300 font-mono">
-                      {q.id} · {q.transactionCode} · {new Date(q.createdAt).toLocaleDateString('es-CL')}
+                      <span className="break-all">{q.id}</span> · {q.transactionCode} · {new Date(q.createdAt).toLocaleDateString('es-CL')}
                     </div>
                     <h3 className="font-display font-semibold text-base text-white mt-1">
                       {q.config.customName}
@@ -617,7 +613,7 @@ export const QuotesDashboard: React.FC<QuotesDashboardProps> = ({
                   <div>
                     <div className="text-slate-400">Sistema</div>
                     <div className="font-medium text-white mt-0.5">
-                      {SYSTEM_DETAILS[q.config.system].shortName}
+                      {SYSTEM_DETAILS[q.config.system]?.shortName ?? 'Sin definir'}
                     </div>
                   </div>
                   <div>
@@ -644,7 +640,7 @@ export const QuotesDashboard: React.FC<QuotesDashboardProps> = ({
                   <label className="text-xs text-slate-300">Estado:</label>
                   <select
                     value={q.status}
-                    disabled={updatingId === q.id}
+                    disabled={!isSuperAdminUser(currentUser) || updatingId === q.id}
                     onChange={(e) => handleStatusUpdate(q.id, e.target.value as QuoteStatus)}
                     className="text-xs border border-slate-600 rounded-md px-2 py-1 bg-[#0D1524] text-slate-100"
                   >
@@ -660,7 +656,7 @@ export const QuotesDashboard: React.FC<QuotesDashboardProps> = ({
 
                 <div className="flex items-center gap-2">
                   <a
-                    href={`https://wa.me/56900000000?text=${encodeURIComponent(
+                    href={`https://wa.me/?text=${encodeURIComponent(
                       `Consulta sobre solicitud ${q.id} (${q.config.customName})`
                     )}`}
                     target="_blank"

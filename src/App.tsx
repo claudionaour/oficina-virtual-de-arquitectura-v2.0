@@ -228,23 +228,29 @@ export default function App() {
     };
   }, []);
 
+  const [quoteError, setQuoteError] = useState(false);
+  const [retryQuotes, setRetryQuotes] = useState(0);
   useEffect(() => {
     let active = true;
-    fetch('/api/quotes')
-      .then((res) => res.json())
-      .then((data) => {
-        if (active && Array.isArray(data.quotes)) {
-          setQuotes(data.quotes);
-        }
+    setQuoteError(false);
+    setQuotes([]);
+    if (!currentUser || !isSuperAdminUser(currentUser)) {
+      setLoadingQuotes(false);
+      return;
+    }
+    setLoadingQuotes(true);
+    currentUser.getIdToken()
+      .then(token => fetch('/api/quotes', {headers: {Authorization: 'Bearer ' + token}}))
+      .then(async res => {
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        if (!Array.isArray(data.quotes)) throw new Error();
+        if (active) setQuotes(data.quotes);
       })
-      .catch(() => undefined)
-      .finally(() => {
-        if (active) setLoadingQuotes(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+      .catch(() => { if (active) setQuoteError(true); })
+      .finally(() => { if (active) setLoadingQuotes(false); });
+    return () => { active = false; };
+  }, [currentUser, retryQuotes]);
 
   const updateConfig = <K extends keyof HouseConfig>(key: K, value: HouseConfig[K]) => {
     setConfig((prev) => {
@@ -325,7 +331,7 @@ export default function App() {
   ): Promise<NotificationDispatchResult | null> => {
     const res = await fetch(`/api/quotes/${encodeURIComponent(id)}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await currentUser?.getIdToken() },
       body: JSON.stringify({ status }),
     });
     if (res.ok) {
@@ -333,7 +339,7 @@ export default function App() {
       setQuotes((prev) => prev.map((q) => (q.id === id ? data.quote : q)));
       return data.notificationDispatch ?? null;
     }
-    return null;
+    throw new Error('No se pudo guardar el estado.');
   };
 
   const handleLoadQuoteConfig = (savedCfg: HouseConfig) => {
@@ -604,7 +610,7 @@ export default function App() {
               onClick={() => openCheckoutWithPlan(checkoutPlanId)}
               className="px-4 py-2 rounded-lg bg-sky-400 text-slate-950 text-xs font-semibold hover:bg-sky-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Cotizar y Pagar
+              Solicitar cotización
             </button>
           </div>
         </div>
@@ -2029,7 +2035,7 @@ export default function App() {
                           : 'border-slate-600 bg-[#0D1524] text-slate-100 hover:bg-slate-800'
                       }`}
                     >
-                      Pack Inicia ({formatClp(29990)} + IVA) · Flow
+                      Pack Inicia ({formatClp(29990)} + IVA)
                     </button>
                     <button
                       type="button"
@@ -2037,7 +2043,7 @@ export default function App() {
                       className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-sky-400 text-slate-950 text-xs font-semibold hover:bg-sky-300 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <CreditCard className="w-4 h-4" />
-                      Pagar {selectedPlan.name} ({formatClp(selectedPlanTotalClp)}) en Flow
+                      Solicitar {selectedPlan.name} ({formatClp(selectedPlanTotalClp)})
                     </button>
                   </div>
                 </div>
@@ -2099,7 +2105,10 @@ export default function App() {
         />
 
         {/* Saved Projects & Quotes Management */}
-        <QuotesDashboard
+        {quoteError && <div role="alert" className="p-4 text-white bg-rose-950">
+          No se pudieron cargar las solicitudes. <button className="underline" onClick={() => setRetryQuotes(n => n+1)}>Reintentar</button>
+        </div>}
+        <QuotesDashboard key={currentUser?.uid ?? 'guest'}
           quotes={quotes}
           loading={loadingQuotes}
           currentUser={currentUser}

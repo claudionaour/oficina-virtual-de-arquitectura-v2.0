@@ -285,6 +285,7 @@ export interface QuoteRequestRecord {
   paymentMethod: PaymentMethod;
   transactionCode: string;
   paidAmountClp: number;
+  amountDueClp?: number;
   projectEstimateClp: number;
   status: QuoteStatus;
   config: HouseConfig;

@@ -3,26 +3,46 @@ import path from 'path';
 import crypto from 'crypto';
 import dotenv from 'dotenv';
 import express from 'express';
-import { createServer as createViteServer } from 'vite';
+import { getFirestore } from 'firebase-admin/firestore';
 import { GoogleGenAI, Type } from '@google/genai';
 
 dotenv.config();
 
-const PORT = Number(process.env.PORT || 3000);
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_DIR = path.resolve(process.env.OFICINA_DATA_DIR || 'data');
 const QUOTES_FILE = path.resolve(DATA_DIR, 'quotes.json');
 const INQUIRIES_FILE = path.resolve(DATA_DIR, 'inquiries.json');
 const NOTIFICATION_PREFS_FILE = path.resolve(DATA_DIR, 'notification_prefs.json');
 const NOTIFICATION_EVENTS_FILE = path.resolve(DATA_DIR, 'notification_events.json');
 
-// Authoritative server-side plan pricing (Net CLP)
-const PLAN_CATALOG: Record<string, { name: string; priceNetClp: number }> = {
-  pack_inicia: { name: 'Pack Inicia', priceNetClp: 29990 },
-  un_plano: { name: 'Pack 1 Plano', priceNetClp: 59990 },
-  pro: { name: 'Plan Pro', priceNetClp: 199990 },
-  empresa: { name: 'Empresa', priceNetClp: 499990 },
-  empresa_plus: { name: 'Empresa Plus', priceNetClp: 799990 },
-  reserva_kit: { name: 'Reserva de Estudio y Cubicación Prioritaria', priceNetClp: 45000 },
+import { cert, initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { QUOTE_PLANS, SYSTEM_DETAILS } from './src/data/catalog.js';
+import firebaseConfig from './firebase-applet-config.json' with { type: 'json' };
+
+const secret = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+const firebaseApp = initializeApp({
+  projectId: firebaseConfig.projectId,
+  ...(secret ? {credential:cert(JSON.parse(secret))} : {})
+});
+const auth = getAuth(firebaseApp);
+const requireAdmin: express.RequestHandler = async (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  const token = req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1];
+  if (!token) {
+    res.status(401).json({error: 'Inicia sesión.'});
+    return;
+  }
+  try {
+    const user = await auth.verifyIdToken(token);
+    if (!user.email_verified || user.email?.toLowerCase() !== 'naourclaudio@gmail.com') {
+      res.status(403).json({error: 'Acceso reservado a administración.'});
+      return;
+    }
+  } catch {
+    res.status(401).json({error: 'No se pudo verificar la sesión.'});
+    return;
+  }
+  next();
 };
 
 const ALLOWED_STATUSES = new Set([
@@ -100,95 +120,7 @@ function ensureDataStore() {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
   if (!fs.existsSync(QUOTES_FILE)) {
-    const seedQuotes = [
-      {
-        id: 'COT-2026-1041',
-        createdAt: new Date(Date.now() - 86400000 * 3).toISOString(),
-        planId: 'reserva_kit',
-        planName: 'Reserva de Estudio y Cubicación Prioritaria',
-        applicantName: 'Matías Valenzuela Soto',
-        applicantEmail: 'matias.valenzuela@ejemplo.cl',
-        applicantPhone: '+56 9 7412 8890',
-        applicantRut: '16.482.190-3',
-        commune: 'Puerto Varas, Los Lagos',
-        profileType: 'persona',
-        notes: 'Terreno en parcela con pilotes impregnados 6x6", zona lluviosa.',
-        paymentMethod: 'flow_webpay',
-        transactionCode: 'FLW-892410',
-        paidAmountClp: 53550,
-        projectEstimateClp: 31420000,
-        status: 'Cotización emitida',
-        totalAreaM2: 48.5,
-        config: {
-          modelId: 'modelo_49',
-          customName: 'Casa Araucaria Puerto Varas',
-          floors: 1,
-          bedrooms: 2,
-          bathrooms: 1,
-          widthM: 8.4,
-          lengthM: 6.0,
-          wallHeightM: 2.45,
-          roofSlopePct: 14,
-          piloteSpacingM: 1.5,
-          system: 'sip',
-          roofType: 'un_agua',
-          roofStructure: 'vigas_vista',
-          foundation: 'pilotes',
-          claddingId: 'tinglado_natural',
-          windowFrameColor: 'antracita',
-          thermalZone: 6,
-          hasTerrace: true,
-          terraceM2: 12,
-          hasQuincho: false,
-          hasEnSuite: false,
-          hasLogia: false,
-        },
-      },
-      {
-        id: 'COT-2026-1042',
-        createdAt: new Date(Date.now() - 86400000).toISOString(),
-        planId: 'pro',
-        planName: 'Plan Pro',
-        applicantName: 'Constructora Sur Austral Ltda.',
-        applicantEmail: 'proyectos@suraustral.cl',
-        applicantPhone: '+56 9 9120 4411',
-        applicantRut: '76.543.210-K',
-        commune: 'Temuco, La Araucanía',
-        profileType: 'constructora',
-        notes: 'Anteproyecto 3 dormitorios en Metalcon sobre radier.',
-        paymentMethod: 'khipu_transferencia',
-        transactionCode: 'KHP-412098',
-        paidAmountClp: 29738,
-        projectEstimateClp: 48650000,
-        status: 'Pagada · En revisión técnica',
-        totalAreaM2: 79.0,
-        config: {
-          modelId: 'modelo_79',
-          customName: 'Coigüe 79 Metalcon',
-          floors: 1,
-          bedrooms: 3,
-          bathrooms: 2,
-          widthM: 10.8,
-          lengthM: 7.2,
-          wallHeightM: 2.5,
-          roofSlopePct: 16,
-          piloteSpacingM: 1.4,
-          system: 'metalcon',
-          roofType: 'dos_aguas',
-          roofStructure: 'cerchas',
-          foundation: 'radier',
-          claddingId: 'blanco_invierno',
-          windowFrameColor: 'antracita',
-          thermalZone: 5,
-          hasTerrace: true,
-          terraceM2: 16,
-          hasQuincho: false,
-          hasEnSuite: true,
-          hasLogia: true,
-        },
-      },
-    ];
-    fs.writeFileSync(QUOTES_FILE, JSON.stringify(seedQuotes, null, 2), 'utf-8');
+    fs.writeFileSync(QUOTES_FILE, '[]', {mode: 0o600});
   }
   if (!fs.existsSync(INQUIRIES_FILE)) {
     fs.writeFileSync(INQUIRIES_FILE, JSON.stringify([], null, 2), 'utf-8');
@@ -216,12 +148,18 @@ function ensureDataStore() {
 
 function readJsonArray(filePath: string) {
   ensureDataStore();
+  const records = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  if (!Array.isArray(records)) throw new Error('Formato de datos incorrecto');
+  return records;
+}
+
+function atomicSave(file: string, data: unknown) {
+  const temp = file + '.' + crypto.randomUUID() + '.tmp';
   try {
-    const raw = fs.readFileSync(filePath, 'utf-8');
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
+    fs.writeFileSync(temp, JSON.stringify(data, null, 2), {mode: 0o600, flag: 'wx'});
+    fs.renameSync(temp, file);
+  } finally {
+    fs.rmSync(temp, {force:true});
   }
 }
 
@@ -231,7 +169,7 @@ function writeJsonArray(filePath: string, data: unknown[]) {
   if (!resolved.startsWith(DATA_DIR + path.sep)) {
     throw new Error('Ruta de archivo no permitida');
   }
-  fs.writeFileSync(resolved, JSON.stringify(data, null, 2), 'utf-8');
+  atomicSave(resolved, data);
 }
 
 interface NotificationPrefs {
@@ -272,27 +210,43 @@ function writeNotificationPrefs(prefs: NotificationPrefs) {
   if (!resolved.startsWith(DATA_DIR + path.sep)) {
     throw new Error('Ruta de archivo no permitida');
   }
-  fs.writeFileSync(resolved, JSON.stringify(prefs, null, 2), 'utf-8');
+  atomicSave(resolved, prefs);
 }
 
-async function startServer() {
-  ensureDataStore();
+export function createApi(hosted: boolean) {
+  if (!hosted) ensureDataStore();
+  const db = hosted && secret ? getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId) : null;
+  const settings = db?.collection('officeSettings').doc('notifications');
+  const preferencesForOffice = async () => settings ?
+    ((await settings.get()).data() ?? {enabled:false,email:'',notifyOnApproved:true,notifyOnInProgress:true}) as NotificationPrefs :
+    readNotificationPrefs();
   const app = express();
   app.use(express.json({ limit: '8mb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, service: 'miplanomicasa-api' });
+    res.json({ ok: true, service: 'oficina-virtual-api' });
   });
 
-  app.get('/api/quotes', (_req, res) => {
-    const quotes = readJsonArray(QUOTES_FILE);
+  app.use('/api', (req,res,next) => {
+    if (hosted && !db && !req.path.startsWith('/ai/')) {
+      res.status(503).json({error:'El almacenamiento aún no está configurado. Intenta más tarde.'});
+      return;
+    }
+    next();
+  });
+
+  app.get('/api/quotes', requireAdmin, async (_req, res, next) => {
+    try {
+    const quotes = db ? (await db.collection('officeQuotes').orderBy('createdAt','desc').get()).docs.map(doc => doc.data()) : readJsonArray(QUOTES_FILE);
     res.json({ quotes });
+    } catch (error) { next(error); }
   });
 
-  app.post('/api/quotes', (req, res) => {
+  app.post('/api/quotes', async (req, res, next) => {
+    try {
     const body = req.body ?? {};
     const planId = String(body.planId || 'pack_inicia');
-    const planInfo = PLAN_CATALOG[planId];
+    const planInfo = QUOTE_PLANS.find(plan => plan.id === planId);
     if (!planInfo) {
       return res.status(400).json({ error: 'Plan seleccionado no válido.' });
     }
@@ -308,26 +262,21 @@ async function startServer() {
       });
     }
 
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(applicantEmail) || applicantEmail.length > 120 ||
+        !body.config || typeof body.config.customName !== 'string' ||
+        typeof body.config.system !== 'string' || !Object.hasOwn(SYSTEM_DETAILS, body.config.system) ||
+        !Number.isFinite(body.totalAreaM2) || body.totalAreaM2 <= 0 ||
+        !Number.isFinite(body.projectEstimateClp) || body.projectEstimateClp < 0) {
+      return res.status(400).json({error: 'Revisa el correo, la superficie y los datos del proyecto.'});
+    }
     const iva = Math.round(planInfo.priceNetClp * 0.19);
-    const paidAmountClp = planInfo.priceNetClp + iva;
-    const paymentMethod =
-      paidAmountClp === 0
-        ? 'solicitud_gratuita'
-        : body.paymentMethod === 'khipu_transferencia'
-        ? 'khipu_transferencia'
-        : 'flow_webpay';
-
-    const txPrefix =
-      paymentMethod === 'khipu_transferencia'
-        ? 'KHP'
-        : paymentMethod === 'flow_webpay'
-        ? 'FLW'
-        : 'SOL';
-    const txNum = crypto.randomInt(100000, 999999);
-    const quoteSeq = crypto.randomInt(1100, 9999);
+    const amountDueClp = planInfo.priceNetClp + iva;
+    const paymentMethod = body.paymentMethod === 'khipu_transferencia'
+      ? 'khipu_transferencia' : 'flow_webpay';
+    const quoteSeq = crypto.randomUUID().replaceAll('-', '');
 
     const newQuote = {
-      id: `COT-2026-${quoteSeq}`,
+      id: `COT-${new Date().getFullYear()}-${quoteSeq}`,
       createdAt: new Date().toISOString(),
       planId,
       planName: planInfo.name,
@@ -341,27 +290,31 @@ async function startServer() {
         : 'persona',
       notes: String(body.notes || '').slice(0, 500),
       paymentMethod,
-      transactionCode: `${txPrefix}-${txNum}`,
-      paidAmountClp,
+      transactionCode: `SOL-${quoteSeq.slice(0, 12)}`,
+      paidAmountClp: 0,
+      amountDueClp,
       projectEstimateClp: Number(body.projectEstimateClp) || 0,
-      status: paidAmountClp > 0 ? 'Pagada · En revisión técnica' : 'Solicitud recibida',
+      status: 'Solicitud recibida',
       totalAreaM2: Number(body.totalAreaM2) || 48.5,
       config: body.config,
     };
 
-    const existing = readJsonArray(QUOTES_FILE);
-    const updated = [newQuote, ...existing];
-    writeJsonArray(QUOTES_FILE, updated);
+    if (db) await db.collection('officeQuotes').doc(newQuote.id).create(newQuote);
+    else writeJsonArray(QUOTES_FILE,[newQuote,...readJsonArray(QUOTES_FILE)]);
 
     return res.status(201).json({ quote: newQuote });
+    } catch (error) { next(error); }
   });
 
-  app.get('/api/notifications/preferences', (_req, res) => {
-    const preferences = readNotificationPrefs();
+  app.get('/api/notifications/preferences', requireAdmin, async (_req, res, next) => {
+    try {
+    const preferences = await preferencesForOffice();
     res.json({ preferences });
+    } catch (error) { next(error); }
   });
 
-  app.put('/api/notifications/preferences', (req, res) => {
+  app.put('/api/notifications/preferences', requireAdmin, async (req, res, next) => {
+    try {
     const body = req.body ?? {};
     const enabled = Boolean(body.enabled);
     const email = String(body.email || '').trim().slice(0, 120);
@@ -387,18 +340,24 @@ async function startServer() {
       notifyOnInProgress,
       updatedAt: new Date().toISOString(),
     };
-    writeNotificationPrefs(preferences);
+    if (settings) await settings.set(preferences);
+    else writeNotificationPrefs(preferences);
     return res.json({ preferences });
+    } catch (error) { next(error); }
   });
 
-  app.patch('/api/quotes/:id', async (req, res) => {
+  app.patch('/api/quotes/:id', requireAdmin, async (req, res, next) => {
+    try {
     const id = String(req.params.id || '');
     const nextStatus = String(req.body?.status || '');
     if (!ALLOWED_STATUSES.has(nextStatus)) {
       return res.status(400).json({ error: 'Estado de cotización no válido.' });
     }
 
-    const existing = readJsonArray(QUOTES_FILE) as Array<{
+    if (!/^[A-Za-z0-9_-]+$/.test(id)) return res.status(400).json({error:'Identificador inválido.'});
+    const ref = db?.collection('officeQuotes').doc(id);
+    const snapshot = await ref?.get();
+    const existing = (ref ? (snapshot?.exists ? [snapshot.data()] : []) : readJsonArray(QUOTES_FILE)) as Array<{
       id: string;
       status: string;
       applicantName?: string;
@@ -412,7 +371,8 @@ async function startServer() {
 
     const prevStatus = existing[idx].status;
     existing[idx] = { ...existing[idx], status: nextStatus };
-    writeJsonArray(QUOTES_FILE, existing);
+    if (ref) await ref.update({status: nextStatus}, {lastUpdateTime:snapshot!.updateTime!});
+    else writeJsonArray(QUOTES_FILE, existing);
 
     let notificationDispatch: {
       sent: boolean;
@@ -424,7 +384,7 @@ async function startServer() {
       sentAt: string;
     } | null = null;
 
-    const prefs = readNotificationPrefs();
+    const prefs = await preferencesForOffice();
     const isApprovedMatch =
       prefs.notifyOnApproved &&
       (nextStatus === 'Aprobada' || nextStatus === 'Aprobada para obra');
@@ -475,15 +435,17 @@ async function startServer() {
           sentAt,
         };
 
-        const events = readJsonArray(NOTIFICATION_EVENTS_FILE);
-        writeJsonArray(NOTIFICATION_EVENTS_FILE, [notificationDispatch, ...events.slice(0, 49)]);
+        if (db) await db.collection('officeEvents').add(notificationDispatch);
+        else writeJsonArray(NOTIFICATION_EVENTS_FILE, [notificationDispatch, ...readJsonArray(NOTIFICATION_EVENTS_FILE).slice(0,49)]);
       }
     }
 
     return res.json({ quote: existing[idx], notificationDispatch });
+    } catch (error) { next(error); }
   });
 
-  app.post('/api/inquiries', (req, res) => {
+  app.post('/api/inquiries', async (req, res, next) => {
+    try {
     const name = String(req.body?.name || '').trim();
     const contact = String(req.body?.contact || '').trim();
     const message = String(req.body?.message || '').trim();
@@ -492,7 +454,7 @@ async function startServer() {
     }
 
     const inquiry = {
-      id: `CON-${crypto.randomInt(10000, 99999)}`,
+      id: `CON-${crypto.randomUUID()}`,
       createdAt: new Date().toISOString(),
       name: name.slice(0, 120),
       contact: contact.slice(0, 120),
@@ -501,9 +463,10 @@ async function startServer() {
       designSummary: req.body?.designSummary || null,
     };
 
-    const existing = readJsonArray(INQUIRIES_FILE);
-    writeJsonArray(INQUIRIES_FILE, [inquiry, ...existing]);
+    if (db) await db.collection('officeInquiries').doc(inquiry.id).create(inquiry);
+    else writeJsonArray(INQUIRIES_FILE,[inquiry,...readJsonArray(INQUIRIES_FILE)]);
     return res.status(201).json({ inquiryId: inquiry.id });
+    } catch (error) { next(error); }
   });
 
   // ── AI Floor Plan Generator / Sketch Reader / Parametric Modifier ──
@@ -900,23 +863,12 @@ async function startServer() {
     }
   });
 
-  if (process.env.NODE_ENV !== 'production') {
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
+  app.use('/api', ((err, _req, res, _next) => {
+    const badInput = err.status === 400 || err.status === 413;
+    res.status(badInput ? err.status : 500).json({
+      error: badInput ? 'Datos inválidos o demasiado grandes.' : 'No se pudo acceder a los datos. Revisa el almacenamiento.'
     });
-    app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
-    });
-  }
+  }) as express.ErrorRequestHandler);
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Oficina Virtual de Arquitectura server listening on http://localhost:${PORT}`);
-  });
+  return app;
 }
-
-startServer();

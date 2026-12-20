@@ -13,12 +13,6 @@ import {
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { QUOTE_PLANS, SYSTEM_DETAILS, CLADDING_FINISHES } from '../data/catalog';
-import { isSuperAdminUser, PLAN_QUOTAS } from '../lib/firebase';
-import {
-  activatePaidPlanWithReceipt,
-  canUserCreateProject,
-  createPlanGatedProject,
-} from '../services/firestoreService';
 import { formatClp } from '../utils/architectureEngine';
 import type {
   HouseConfig,
@@ -72,13 +66,9 @@ export const QuotePaymentModal: React.FC<QuotePaymentModalProps> = ({
   const [acceptedTerms, setAcceptedTerms] = useState(true);
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('flow_webpay');
-  const [cardLast4, setCardLast4] = useState('4532');
-  const [cardHolder, setCardHolder] = useState('');
-  const [installments, setInstallments] = useState('1');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [createdOrder, setCreatedOrder] = useState<QuoteRequestRecord | null>(null);
-  const [activatedProjectId, setActivatedProjectId] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -87,7 +77,6 @@ export const QuotePaymentModal: React.FC<QuotePaymentModalProps> = ({
       setStep(1);
       setErrorMsg(null);
       setCreatedOrder(null);
-      setActivatedProjectId(null);
       if (userProfile?.displayName || currentUser?.displayName) {
         setApplicantName((prev) => prev || userProfile?.displayName || currentUser?.displayName || '');
       }
@@ -142,10 +131,6 @@ export const QuotePaymentModal: React.FC<QuotePaymentModalProps> = ({
           profileType,
           notes: notes.trim(),
           paymentMethod: effectiveMethod,
-          paymentDetails: {
-            cardLast4: cardLast4 || '0000',
-            installments,
-          },
           config,
           totalAreaM2: quote.interiorAreaM2,
           projectEstimateClp: quote.totalWithIvaClp,
@@ -160,56 +145,9 @@ export const QuotePaymentModal: React.FC<QuotePaymentModalProps> = ({
       setCreatedOrder(data.quote);
       onQuoteCreated(data.quote);
 
-      let syncedProjectId: string | undefined;
-      if (currentUser && userProfile) {
-        const isSuper = isSuperAdminUser(currentUser);
-        if (!isSuper && planTotal > 0 && (effectiveMethod === 'flow_webpay' || effectiveMethod === 'khipu_transferencia')) {
-          const paymentRec = await activatePaidPlanWithReceipt({
-            user: currentUser,
-            plan: selectedPlan,
-            paymentMethod: effectiveMethod,
-            transactionCode: data.quote.transactionCode,
-            paidAmountClp: planTotal,
-          });
-          const upgradedProfile: UserAccountProfile = {
-            ...userProfile,
-            activePlanId: selectedPlan.id,
-            paymentStatus: 'pagado',
-            maxProjects: PLAN_QUOTAS[selectedPlan.id] ?? 1,
-            lastPaymentId: paymentRec.id,
-          };
-          if (canUserCreateProject(currentUser, upgradedProfile).allowed) {
-            const proj = await createPlanGatedProject({
-              user: currentUser,
-              profile: upgradedProfile,
-              config,
-              totalAreaM2: quote.interiorAreaM2,
-              projectEstimateClp: quote.totalWithIvaClp,
-              commune: commune.trim() || 'Chile',
-              status: 'Pagada · En revisión técnica',
-            });
-            syncedProjectId = proj.id;
-            setActivatedProjectId(proj.id);
-          }
-        } else if (isSuper) {
-          const proj = await createPlanGatedProject({
-            user: currentUser,
-            profile: userProfile,
-            config,
-            totalAreaM2: quote.interiorAreaM2,
-            projectEstimateClp: quote.totalWithIvaClp,
-            commune: commune.trim() || 'Chile',
-            status: 'Pagada · En revisión técnica',
-          });
-          syncedProjectId = proj.id;
-          setActivatedProjectId(proj.id);
-        }
-        onPaymentActivated?.(syncedProjectId);
-      }
-
       setStep(4);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Error de conexión con la pasarela.');
+      setErrorMsg(err instanceof Error ? err.message : 'Error de conexión con el servidor.');
     } finally {
       setSubmitting(false);
     }
@@ -223,7 +161,7 @@ export const QuotePaymentModal: React.FC<QuotePaymentModalProps> = ({
   };
 
   const whatsappHref = createdOrder
-    ? `https://wa.me/56900000000?text=${encodeURIComponent(
+    ? `https://wa.me/?text=${encodeURIComponent(
         `Hola Oficina Virtual de Arquitectura, envío mi solicitud ${createdOrder.id} (${createdOrder.planName}). Proyecto: ${config.customName} · ${quote.interiorAreaM2.toFixed(
           1
         )} m² · Sistema ${SYSTEM_DETAILS[config.system].shortName} · Comuna ${createdOrder.commune}.`
@@ -235,7 +173,7 @@ export const QuotePaymentModal: React.FC<QuotePaymentModalProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
-      aria-label="Pasarela de pagos y solicitud de cotización"
+      aria-label="Solicitud de cotización"
     >
       <div className="bg-[#131C2E] border border-slate-700 rounded-2xl w-full max-w-3xl shadow-2xl overflow-hidden my-auto text-slate-100">
         {/* Header */}
@@ -243,8 +181,8 @@ export const QuotePaymentModal: React.FC<QuotePaymentModalProps> = ({
           <div>
             <h2 className="font-display font-bold text-lg text-white">
               {step === 4
-                ? 'Solicitud y Pago Confirmados'
-                : 'Gestión de Cotización y Pasarela de Pago'}
+                ? 'Solicitud recibida'
+                : 'Solicitar cotización'}
             </h2>
             <p className="text-xs text-slate-300 mt-0.5">
               {config.customName} · {quote.interiorAreaM2.toFixed(1)} m² ·{' '}
@@ -267,7 +205,7 @@ export const QuotePaymentModal: React.FC<QuotePaymentModalProps> = ({
             {[
               [1, '1. Modalidad y Plan'],
               [2, '2. Datos y Terreno'],
-              [3, '3. Pago Integrado'],
+              [3, '3. Confirmación'],
             ].map(([idx, label]) => (
               <div
                 key={idx}
@@ -295,7 +233,7 @@ export const QuotePaymentModal: React.FC<QuotePaymentModalProps> = ({
           {step < 4 && !currentUser && onOpenAuthModal && (
             <div className="mb-4 p-3.5 rounded-xl bg-sky-950/50 border border-sky-700 flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="text-sky-100">
-                <strong className="text-white">Vincula tu cuenta de usuario:</strong> Inicia sesión antes de pagar para activar automáticamente tus cupos de proyectos en <strong className="text-white">Mis Proyectos</strong>.
+                Inicia sesión para completar tus datos con la información de tu perfil.
               </div>
               <button
                 type="button"
@@ -510,7 +448,7 @@ export const QuotePaymentModal: React.FC<QuotePaymentModalProps> = ({
                   type="submit"
                   className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-sky-400 text-slate-950 text-sm font-semibold hover:bg-sky-300 transition-colors cursor-pointer"
                 >
-                  Ir a Pasarela de Pago
+                  Revisar solicitud
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </div>
@@ -544,7 +482,7 @@ export const QuotePaymentModal: React.FC<QuotePaymentModalProps> = ({
               ) : (
                 <div className="space-y-4">
                   <div className="text-xs font-semibold text-slate-200">
-                    Selecciona medio de pago integrado (Flow Chile)
+                    Medio de pago preferido
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <button
@@ -582,80 +520,12 @@ export const QuotePaymentModal: React.FC<QuotePaymentModalProps> = ({
                           Transferencia Khipu
                         </div>
                         <div className="text-xs text-slate-300 mt-0.5">
-                          Conciliación inmediata con bancos chilenos
+                          Transferencia bancaria
                         </div>
                       </div>
                     </button>
                   </div>
-
-                  {paymentMethod === 'flow_webpay' ? (
-                    <div className="p-4 rounded-xl border border-slate-700 bg-[#0D1524] space-y-3">
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        <div className="sm:col-span-2">
-                          <label className="block text-xs font-medium text-slate-200 mb-1">
-                            Titular de la tarjeta
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            value={cardHolder || applicantName}
-                            onChange={(e) => setCardHolder(e.target.value)}
-                            className="w-full px-3 py-2 rounded-lg border border-slate-600 text-sm bg-[#131C2E] text-white"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-medium text-slate-200 mb-1">
-                            Cuotas
-                          </label>
-                          <select
-                            value={installments}
-                            onChange={(e) => setInstallments(e.target.value)}
-                            className="w-full px-3 py-2 rounded-lg border border-slate-600 text-sm bg-[#131C2E] text-white"
-                          >
-                            <option value="1">Débito / 1 cuota</option>
-                            <option value="3">3 cuotas sin interés</option>
-                            <option value="6">6 cuotas sin interés</option>
-                            <option value="12">12 cuotas</option>
-                          </select>
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-3 gap-3">
-                        <div className="col-span-2">
-                          <label className="block text-xs font-medium text-slate-200 mb-1">
-                            Últimos 4 dígitos tarjeta de prueba
-                          </label>
-                          <input
-                            type="text"
-                            maxLength={4}
-                            value={cardLast4}
-                            onChange={(e) => setCardLast4(e.target.value.replace(/\D/g, ''))}
-                            className="w-full px-3 py-2 rounded-lg border border-slate-600 text-sm font-mono bg-[#131C2E] text-white"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-medium text-slate-200 mb-1">
-                            Vencimiento
-                          </label>
-                          <input
-                            type="text"
-                            defaultValue="09/28"
-                            className="w-full px-3 py-2 rounded-lg border border-slate-600 text-sm font-mono bg-[#131C2E] text-white"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="p-4 rounded-xl border border-slate-700 bg-[#0D1524] text-xs text-slate-200 space-y-1.5">
-                      <div className="font-semibold text-white">
-                        Instrucción Khipu · Banco Estado / Santander / Chile
-                      </div>
-                      <p>
-                        Al confirmar generaremos la orden de transferencia automática a nombre de{' '}
-                        <strong className="text-white">Claudio Naour SpA (RUT 77.821.271-4)</strong> por{' '}
-                        <strong className="font-mono text-sky-300">{formatClp(planTotal)}</strong>.
-                      </p>
-                    </div>
-                  )}
+                  <p className="text-sm text-sky-200">Solo registraremos tu preferencia. No se hará ningún cobro ni se activará el plan al enviar esta solicitud.</p>
                 </div>
               )}
 
@@ -677,14 +547,14 @@ export const QuotePaymentModal: React.FC<QuotePaymentModalProps> = ({
                   {submitting ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      Procesando pago...
+                      Enviando solicitud...
                     </>
                   ) : (
                     <>
                       <ShieldCheck className="w-4 h-4" />
                       {planTotal === 0
                         ? 'Enviar Solicitud Gratis'
-                        : `Pagar ${formatClp(planTotal)} y Enviar`}
+                        : `Enviar solicitud · ${formatClp(planTotal)}`}
                     </>
                   )}
                 </button>
@@ -699,13 +569,10 @@ export const QuotePaymentModal: React.FC<QuotePaymentModalProps> = ({
                 <CheckCircle2 className="w-6 h-6 text-emerald-300 shrink-0 mt-0.5" />
                 <div>
                   <h3 className="font-display font-semibold text-base text-white">
-                    ¡Solicitud {createdOrder.id} registrada correctamente!
+                    ¡Solicitud registrada correctamente!
                   </h3>
                   <p className="text-xs text-emerald-200 mt-1">
-                    Comprobante emitido para <strong>{createdOrder.applicantName}</strong> ({createdOrder.applicantEmail}).{' '}
-                    {activatedProjectId
-                      ? `Tu plan ${selectedPlan.name} y el proyecto ${activatedProjectId} quedaron activos en tu cuenta.`
-                      : 'Ya puedes verla y gestionarla en Mis Proyectos.'}
+                    Guarda el número de solicitud. El pago está pendiente y el plan aún no está activo.
                   </p>
                 </div>
               </div>
@@ -713,20 +580,20 @@ export const QuotePaymentModal: React.FC<QuotePaymentModalProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                 <div className="p-3 rounded-lg bg-[#0D1524] border border-slate-700">
                   <div className="text-slate-400">N° Solicitud</div>
-                  <div className="font-mono font-semibold text-white mt-1">
+                  <div className="font-mono break-all font-semibold text-white mt-1">
                     {createdOrder.id}
                   </div>
                 </div>
                 <div className="p-3 rounded-lg bg-[#0D1524] border border-slate-700">
-                  <div className="text-slate-400">Código Pasarela</div>
-                  <div className="font-mono font-semibold text-white mt-1">
+                  <div className="text-slate-400">Referencia interna</div>
+                  <div className="font-mono break-all font-semibold text-white mt-1">
                     {createdOrder.transactionCode}
                   </div>
                 </div>
                 <div className="p-3 rounded-lg bg-[#0D1524] border border-slate-700">
-                  <div className="text-slate-400">Total Pagado</div>
+                  <div className="text-slate-400">Total pendiente</div>
                   <div className="font-mono font-semibold text-white tabular-nums mt-1">
-                    {formatClp(createdOrder.paidAmountClp)}
+                    {formatClp(createdOrder.amountDueClp ?? planTotal)}
                   </div>
                 </div>
                 <div className="p-3 rounded-lg bg-[#0D1524] border border-slate-700">

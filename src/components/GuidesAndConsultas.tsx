@@ -145,7 +145,7 @@ export const GuidesAndConsultas: React.FC<GuidesAndConsultasProps> = ({
               Planes para Personas, Constructoras y Arquitectos
             </h2>
             <p className="text-sm text-slate-300 mt-1.5">
-              Precios + IVA pagados por adelantado mediante Flow / Webpay Plus, sin renovación automática y con derecho a retracto.
+              Precios netos más IVA. Enviar una solicitud no genera cargos ni activa el servicio.
             </p>
           </div>
 
@@ -201,7 +201,7 @@ export const GuidesAndConsultas: React.FC<GuidesAndConsultasProps> = ({
                       : annualEmpresa && isEmpresa
                       ? '+ IVA / año (2 meses gratis)'
                       : plan.id === 'pack_inicia'
-                      ? '+ IVA · Pago único con Flow'
+                      ? '+ IVA · Pago único'
                       : plan.id === 'un_plano'
                       ? '+ IVA / 14 días'
                       : '+ IVA / mes'}
@@ -230,7 +230,7 @@ export const GuidesAndConsultas: React.FC<GuidesAndConsultasProps> = ({
                       : 'bg-slate-100 text-slate-950 hover:bg-white'
                   }`}
                 >
-                  Contratar con Flow
+                  Solicitar plan
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
