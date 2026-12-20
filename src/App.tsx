@@ -133,7 +133,18 @@ function loadInitialConfig(): HouseConfig {
   return HOUSE_MODEL_PRESETS[0].config;
 }
 
+class ViewerBoundary extends React.Component<{
+  children: React.ReactNode;
+  onUnavailable: () => void;
+}> {
+  state = {failed:false};
+  static getDerivedStateFromError() { return {failed:true}; }
+  componentDidCatch() { this.props.onUnavailable(); }
+  render() { return this.state.failed ? null : this.props.children; }
+}
+
 export default function App() {
+  const [viewerUnavailable, setViewerUnavailable] = useState(false);
   const [config, setConfig] = useState<HouseConfig>(() => loadInitialConfig());
   const [titleBlock, setTitleBlock] = useState<TitleBlockData>(() =>
     createDefaultTitleBlock(loadInitialConfig().customName)
@@ -1958,7 +1969,23 @@ export default function App() {
               )}
 
               {/* Active Viewport */}
-              {activeTab === '3d' && <House3DViewer config={config} rooms={rooms} />}
+              {activeTab === '3d' && (
+                <ViewerBoundary onUnavailable={() => {
+                  setViewerUnavailable(true);
+                  setActiveTab('planta');
+                }}>
+                  <House3DViewer config={config} rooms={rooms} />
+                </ViewerBoundary>
+              )}
+              {viewerUnavailable && activeTab === 'planta' && (
+                <div role="status" className="bg-sky-950 p-3 text-sm text-white">
+                  No se pudo iniciar la vista 3D. Puedes seguir diseñando y cotizando en la planta 2D.
+                  <button className="ml-3 underline" onClick={() => {
+                    setViewerUnavailable(false);
+                    setActiveTab('3d');
+                  }}>Reintentar 3D</button>
+                </div>
+              )}
               {activeTab === 'planta' && (
                 <FloorPlan2D
                   config={config}
