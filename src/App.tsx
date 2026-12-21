@@ -590,7 +590,7 @@ export default function App() {
               href="#proyectos"
               className="hover:text-white transition-colors whitespace-nowrap shrink-0"
             >
-              Mis Proyectos ({quotes.length})
+              Mis Proyectos ({firestoreProjects.length})
             </a>
           </nav>
 
