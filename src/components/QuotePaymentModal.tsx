@@ -63,9 +63,29 @@ export const QuotePaymentModal: React.FC<QuotePaymentModalProps> = ({
   const [commune, setCommune] = useState('');
   const [profileType, setProfileType] = useState<UserProfileType>('persona');
   const [notes, setNotes] = useState('');
-  const [acceptedTerms, setAcceptedTerms] = useState(true);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
 
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('flow_webpay');
+  const paymentMethod:PaymentMethod='flow_webpay';
+  const [flowAvailable,setFlowAvailable]=useState(false);
+  useEffect(()=>{
+    if(!isOpen) return;
+    setAcceptedTerms(false);
+    fetch('/api/flow/available').then(r=>r.json()).then(d=>setFlowAvailable(d.enabled===true)).catch(()=>setFlowAvailable(false));
+  },[isOpen]);
+  const startPayment=async()=>{
+    if(!createdOrder || !currentUser || submitting) return;
+    setSubmitting(true);
+    setErrorMsg(null);
+    try{
+      const r=await fetch('/api/flow/start',{method:'POST',headers:{
+        'Content-Type':'application/json',Authorization:'Bearer '+await currentUser.getIdToken()
+      },body:JSON.stringify({id:createdOrder.id})});
+      if(!r.ok) throw new Error();
+      const target=new URL((await r.json()).url);
+      if(target.protocol!=='https:' || !(target.hostname==='flow.cl'||target.hostname.endsWith('.flow.cl'))) throw new Error();
+      window.location.assign(target.href);
+    }catch{setErrorMsg('No se pudo iniciar el pago en Flow. Conserva tu número de solicitud.');setSubmitting(false);}
+  };
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [createdOrder, setCreatedOrder] = useState<QuoteRequestRecord | null>(null);
@@ -73,7 +93,7 @@ export const QuotePaymentModal: React.FC<QuotePaymentModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setSelectedPlanId(initialPlanId);
-      setPaymentMethod('flow_webpay');
+
       setStep(1);
       setErrorMsg(null);
       setCreatedOrder(null);
@@ -120,7 +140,7 @@ export const QuotePaymentModal: React.FC<QuotePaymentModalProps> = ({
 
       const response = await fetch('/api/quotes', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(currentUser?{Authorization:'Bearer '+await currentUser.getIdToken()}: {}) },
         body: JSON.stringify({
           planId: selectedPlan.id,
           applicantName: applicantName.trim(),
@@ -475,59 +495,12 @@ export const QuotePaymentModal: React.FC<QuotePaymentModalProps> = ({
                 </div>
               </div>
 
-              {planTotal === 0 ? (
-                <div className="p-4 rounded-xl bg-emerald-950/60 border border-emerald-700 text-sm text-emerald-200">
-                  Esta modalidad es <strong>gratuita ($0)</strong>. Al confirmar se registrará tu solicitud de cotización y recibirás tu código de seguimiento al instante.
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  <div className="text-xs font-semibold text-slate-200">
-                    Medio de pago preferido
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setPaymentMethod('flow_webpay')}
-                      className={`p-3.5 rounded-xl border text-left flex items-start gap-3 cursor-pointer transition-colors ${
-                        paymentMethod === 'flow_webpay'
-                          ? 'border-sky-400 bg-sky-950/50'
-                          : 'border-slate-700 bg-[#0D1524] hover:border-slate-500'
-                      }`}
-                    >
-                      <CreditCard className="w-5 h-5 text-sky-400 shrink-0 mt-0.5" />
-                      <div>
-                        <div className="text-sm font-semibold text-white">
-                          Flow · Webpay Plus
-                        </div>
-                        <div className="text-xs text-slate-300 mt-0.5">
-                          Tarjetas Débito Redcompra, Crédito hasta 12 cuotas
-                        </div>
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setPaymentMethod('khipu_transferencia')}
-                      className={`p-3.5 rounded-xl border text-left flex items-start gap-3 cursor-pointer transition-colors ${
-                        paymentMethod === 'khipu_transferencia'
-                          ? 'border-sky-400 bg-sky-950/50'
-                          : 'border-slate-700 bg-[#0D1524] hover:border-slate-500'
-                      }`}
-                    >
-                      <Building2 className="w-5 h-5 text-sky-400 shrink-0 mt-0.5" />
-                      <div>
-                        <div className="text-sm font-semibold text-white">
-                          Transferencia Khipu
-                        </div>
-                        <div className="text-xs text-slate-300 mt-0.5">
-                          Transferencia bancaria
-                        </div>
-                      </div>
-                    </button>
-                  </div>
-                  <p className="text-sm text-sky-200">Solo registraremos tu preferencia. No se hará ningún cobro ni se activará el plan al enviar esta solicitud.</p>
-                </div>
-              )}
+              <p className="text-sm text-sky-200">
+                {flowAvailable && currentUser?.emailVerified && currentUser.email?.toLowerCase()===applicantEmail.trim().toLowerCase()
+                  ? 'Enviar la solicitud no genera cargos. Podrás pagar en Flow en el siguiente paso. La oficina activará el plan después de verificar el pago.'
+                  : flowAvailable ? 'Para pagar en Flow necesitas iniciar sesión con Google y usar ese mismo correo. También puedes enviar solo la solicitud.'
+                  : 'Recibiremos tu solicitud sin realizar cobros. El pago en línea aún no está habilitado.'}
+              </p>
 
               <div className="flex items-center justify-between pt-2">
                 <button
@@ -562,7 +535,7 @@ export const QuotePaymentModal: React.FC<QuotePaymentModalProps> = ({
             </form>
           )}
 
-          {/* STEP 4: Verified Receipt */}
+          {/* Solicitud registrada. El pago se confirma en el servidor. */}
           {step === 4 && createdOrder && (
             <div className="space-y-5">
               <div className="flex items-start gap-3 p-4 rounded-xl bg-emerald-950/60 border border-emerald-700">
@@ -577,6 +550,12 @@ export const QuotePaymentModal: React.FC<QuotePaymentModalProps> = ({
                 </div>
               </div>
 
+              {flowAvailable && currentUser && createdOrder.ownerId===currentUser.uid && (
+                <button type="button" onClick={startPayment} disabled={submitting}
+                  className="rounded-lg bg-sky-400 text-slate-950 px-5 py-3 font-semibold">
+                  {submitting?'Abriendo Flow…':'Pagar en Flow · '+formatClp(createdOrder.amountDueClp ?? planTotal)}
+                </button>
+              )}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                 <div className="p-3 rounded-lg bg-[#0D1524] border border-slate-700">
                   <div className="text-slate-400">N° Solicitud</div>

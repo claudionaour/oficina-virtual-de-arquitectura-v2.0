@@ -146,9 +146,10 @@ class ViewerBoundary extends React.Component<{
 export default function App() {
   const [viewerUnavailable, setViewerUnavailable] = useState(false);
   const [config, setConfig] = useState<HouseConfig>(() => loadInitialConfig());
-  const [titleBlock, setTitleBlock] = useState<TitleBlockData>(() =>
+  const [titleData, setTitleBlock] = useState<TitleBlockData>(() =>
     createDefaultTitleBlock(loadInitialConfig().customName)
   );
+  const titleBlock={...titleData,projectName:config.customName};
   const [siteContext, setSiteContext] = useState<SiteContextData>(() =>
     createDefaultSiteContext()
   );
@@ -2118,7 +2119,11 @@ export default function App() {
           quote={quote}
           titleBlock={titleBlock}
           siteContext={siteContext}
-          onUpdateTitleBlock={setTitleBlock}
+          onUpdateTitleBlock={update=>{
+            const next=update(titleBlock);
+            setTitleBlock(next);
+            if(next.projectName!==config.customName) updateConfig('customName',next.projectName);
+          }}
           onUpdateSiteContext={setSiteContext}
           onOpenFloorPlanTab={() => {
             setActiveTab('planta');

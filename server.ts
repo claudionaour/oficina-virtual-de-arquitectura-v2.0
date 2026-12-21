@@ -1,3 +1,4 @@
+import {setupFlow} from './flow.js';
 import {simplePlan,design,renderImage} from './ai-office.js';
 import {readRecord, saveRecord, records} from './office-store.js';
 import fs from 'fs';
@@ -228,6 +229,8 @@ export function createApi(hosted: boolean) {
   const app = express();
   app.use(express.json({ limit: '8mb' }));
 
+  app.use('/api/flow',express.urlencoded({extended:false,limit:'8kb'}));
+  setupFlow(app,auth,privateStore);
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'oficina-virtual-api' });
   });
@@ -282,7 +285,10 @@ export function createApi(hosted: boolean) {
       ? 'khipu_transferencia' : 'flow_webpay';
     const quoteSeq = crypto.randomUUID().replaceAll('-', '');
 
+    const bearer=req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1];
+    const owner=bearer ? await auth.verifyIdToken(bearer).catch(()=>null) : null;
     const newQuote = {
+      ownerId: owner?.email_verified && owner.email?.toLowerCase()===applicantEmail.toLowerCase() ? owner.uid : null,
       id: `COT-${new Date().getFullYear()}-${quoteSeq}`,
       createdAt: new Date().toISOString(),
       planId,
@@ -380,6 +386,8 @@ export function createApi(hosted: boolean) {
       return res.status(404).json({ error: 'Solicitud no encontrada.' });
     }
 
+    if(nextStatus==='Pagada · En revisión técnica' && !Number((existing[idx] as any).paidAmountClp))
+      return res.status(409).json({error:'Se necesita confirmación de pago.'});
     const prevStatus = existing[idx].status;
     existing[idx] = { ...existing[idx], status: nextStatus };
     if (ref) await ref.update({status: nextStatus}, {lastUpdateTime:snapshot!.updateTime!});

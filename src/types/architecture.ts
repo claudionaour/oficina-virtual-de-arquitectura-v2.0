@@ -271,6 +271,7 @@ export interface QuotePlan {
 }
 
 export interface QuoteRequestRecord {
+  ownerId?: string | null;
   id: string;
   createdAt: string;
   planId: QuotePlan['id'];

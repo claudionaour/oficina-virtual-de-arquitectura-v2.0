@@ -289,7 +289,7 @@ export const GuidesAndConsultas: React.FC<GuidesAndConsultasProps> = ({
             >
               <div>
                 <h2 className="font-display font-bold text-2xl text-white">
-                  Consultas por WhatsApp o Correo
+                  Enviar una consulta a la oficina
                 </h2>
                 <p className="text-xs text-slate-300 mt-1">
                   ¿Necesitas asesoría directa sobre despacho de kits prefabricados, factibilidad de terreno o convenios Empresa? Escríbenos aquí.

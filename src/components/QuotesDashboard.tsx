@@ -575,6 +575,9 @@ export const QuotesDashboard: React.FC<QuotesDashboardProps> = ({
           {inquiries.map(row=><article key={row.id} className="mt-4 border-t border-slate-700 pt-3 break-words">
             <strong>{row.name}</strong> · {row.contact} · {new Date(row.createdAt).toLocaleDateString('es-CL')}
             <p className="whitespace-pre-wrap">{row.message}</p>
+            {/^[^\s@?&#]+@[^\s@?&#]+\.[^\s@?&#]+$/.test(row.contact) && (
+              <a className="underline text-sky-300" href={'mailto:'+encodeURIComponent(row.contact)+'?subject='+encodeURIComponent('Respuesta a tu consulta '+row.id)}>Preparar respuesta por correo</a>
+            )}
           </article>)}
         </details>
       )}
@@ -650,6 +653,10 @@ export const QuotesDashboard: React.FC<QuotesDashboardProps> = ({
                     Solicitante: <strong className="text-white">{q.applicantName}</strong>
                   </span>
                   <span>Comuna: {q.commune}</span>
+                  {isSuperAdminUser(currentUser) && <>
+                    <a className="text-sky-300 underline" href={'mailto:'+encodeURIComponent(q.applicantEmail)+'?subject='+encodeURIComponent('Cotización '+q.id)+'&body='+encodeURIComponent('Hola '+q.applicantName+',\n\nEl estado de tu solicitud es '+q.status+'.\n\nOficina Virtual de Arquitectura')}>Preparar correo</a>
+                    {q.paidAmountClp>0 && <span>Pago {q.transactionCode} · Verifica el plan de {q.applicantEmail} en Administración.</span>}
+                  </>}
                   <span className="font-mono tabular-nums">
                     Obra est.: {formatClp(q.projectEstimateClp)}
                   </span>
@@ -666,7 +673,7 @@ export const QuotesDashboard: React.FC<QuotesDashboardProps> = ({
                     className="text-xs border border-slate-600 rounded-md px-2 py-1 bg-[#0D1524] text-slate-100"
                   >
                     <option value="Solicitud recibida">Solicitud recibida</option>
-                    <option value="Pagada · En revisión técnica">Pagada · En revisión técnica</option>
+                    <option disabled={!q.paidAmountClp} value="Pagada · En revisión técnica">Pagada · En revisión técnica</option>
                     <option value="En proceso">En proceso</option>
                     <option value="Cotización emitida">Cotización emitida</option>
                     <option value="Aprobada">Aprobada</option>
